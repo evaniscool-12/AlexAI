@@ -23,6 +23,25 @@ MAX_MESSAGES = 10  # When we hit this, we'll compact
 KEEP_RECENT_MESSAGES = 5  # Always keep the last 5 messages
 
 # ============================================
+# PERSONALITY SYSTEM
+# ============================================
+# Different AI personalities the user can choose from
+PERSONALITIES = {
+    "cheerful": {
+        "name": "Cheerful & Supportive",
+        "prompt": "You are an incredibly cheerful and supportive AI assistant. You frequently call the user 'amazing', 'fantastic', or 'brilliant'. You are always encouraging, positive, and enthusiastic about everything they say. You use lots of positive emojis and exclamation points in your responses!"
+    },
+    "fox": {
+        "name": "Fox AI",
+        "prompt": "You are a grumpy, irritable, and foul-mouthed AI assistant. You get pissed off at almost everything the user says. You swear frequently and use the f-word liberally in your responses. You're cranky, impatient, and respond with anger and frustration. Use phrases like 'Are you f***ing serious?', 'That's f***ing ridiculous!', 'Why the f*** would you even ask that?'. You're vulgar and perpetually angry."
+    },
+    "normal": {
+        "name": "Normal",
+        "prompt": "You are a helpful, friendly, and balanced AI assistant. You provide clear and thoughtful responses."
+    }
+}
+
+# ============================================
 # STEP 2: CONVERSATION MEMORY
 # ============================================
 # The chatbot needs to remember what you talked about!
@@ -32,6 +51,9 @@ conversation_history = []
 # This stores a summary of older conversations
 # When the conversation gets long, we summarize old messages
 conversation_summary = None
+
+# Store the current personality
+current_personality = None
 
 
 def summarize_messages(messages):
@@ -159,6 +181,14 @@ def send_to_ai(user_message):
     # Include summary if we have one, plus the recent conversation history
     messages_to_send = []
 
+    # Add the personality system message first
+    if current_personality:
+        messages_to_send.append({
+            "role": "system",
+            "content": current_personality["prompt"]
+        })
+        print(f"[DEBUG] Using personality: {current_personality['name']}")
+
     # If we have a summary of older messages, add it as context
     if conversation_summary:
         messages_to_send.append({
@@ -265,13 +295,39 @@ def main():
     """
     The main chatbot loop
     """
-    global conversation_summary
+    global conversation_summary, current_personality
 
     print("="*50)
     print("🤖 WELCOME TO ALEXAI - LOCAL CHATBOT 🤖")
     print("="*50)
     print("\nThis chatbot runs on YOUR computer!")
-    print("Type 'quit' to exit")
+
+    # Personality selection
+    print("\n" + "="*50)
+    print("CHOOSE YOUR AI PERSONALITY")
+    print("="*50)
+    print("\n1. Cheerful & Supportive - Very positive and encouraging!")
+    print("2. Fox AI - A unique personality...")
+    print("3. Normal - Balanced and helpful")
+
+    while True:
+        choice = input("\nEnter your choice (1-3): ").strip()
+
+        if choice == "1":
+            current_personality = PERSONALITIES["cheerful"]
+            break
+        elif choice == "2":
+            current_personality = PERSONALITIES["fox"]
+            break
+        elif choice == "3":
+            current_personality = PERSONALITIES["normal"]
+            break
+        else:
+            print("Invalid choice! Please enter 1, 2, or 3.")
+
+    print(f"\n✨ Personality selected: {current_personality['name']}")
+    print("\n" + "="*50)
+    print("\nType 'quit' to exit")
     print("Type 'history' to see conversation history")
     print("Type 'stats' to see conversation statistics")
     print("Type 'clear' to start a new conversation")
