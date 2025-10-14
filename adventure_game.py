@@ -303,30 +303,6 @@ def play_adventure(game_state):
     # Main story loop
     while game_state.iteration < game_state.max_iterations:
 
-        # Check if this should be the final iteration
-        if game_state.is_final_iteration():
-            print("\n" + "="*60)
-            print("🎭 THE EPIC FINALE APPROACHES...")
-            print("="*60)
-
-            # Generate conclusion
-            conclusion_data = generate_story_segment(game_state, is_start=False)
-            if conclusion_data:
-                print(conclusion_data['story'])
-                # Append choice to previous segment for context
-                if game_state.story_history:
-                    last_entry = game_state.story_history[-1]
-                    if last_entry['choices']:
-                        # Get actual choice text from previous choices
-                        last_choice_idx = choice - 1  # choice is 1 or 2
-                        choice_text = last_entry['choices'][last_choice_idx]
-                        # Update segment to include the action taken
-                        last_entry['segment'] = last_entry['segment'] + f"\n\nYou {choice_text}"
-                        last_entry['choice'] = choice_text
-                game_state.add_story_segment(conclusion_data['story'])
-
-            break
-
         # Get player choice
         choice = get_choice()
 
@@ -342,6 +318,20 @@ def play_adventure(game_state):
         # Update the last segment to include the action taken
         current_entry['segment'] = current_entry['segment'] + f"\n\nYou {choice_text}"
         current_entry['choice'] = choice_text
+
+        # Check if this should be the final iteration (after getting user's choice)
+        if game_state.is_final_iteration():
+            print("\n" + "="*60)
+            print("🎭 THE EPIC FINALE APPROACHES...")
+            print("="*60)
+
+            # Generate conclusion
+            conclusion_data = generate_story_segment(game_state, is_start=False)
+            if conclusion_data:
+                print(conclusion_data['story'])
+                game_state.add_story_segment(conclusion_data['story'])
+
+            break
 
         print("\n" + "="*60)
         print(f"📖 Chapter {game_state.iteration + 1} of {game_state.max_iterations}")
