@@ -27,12 +27,13 @@ class AdventureState:
         self.story_history = []  # List of (segment, choice) tuples
         self.games_played = 0
 
-    def add_story_segment(self, segment, choice=None):
+    def add_story_segment(self, segment, choice=None, choices=None):
         """Add a story segment and the choice made"""
         self.story_history.append({
             'iteration': self.iteration,
             'segment': segment,
-            'choice': choice
+            'choice': choice,
+            'choices': choices or []
         })
 
     def increment_iteration(self):
@@ -54,13 +55,11 @@ class AdventureState:
         self.games_played += 1
 
     def get_story_context(self):
-        """Build context string from story history"""
+        """Build context string from story history - just the story segments"""
         context = ""
         for entry in self.story_history:
-            context += f"\n[Turn {entry['iteration']}]\n{entry['segment']}\n"
-            if entry['choice']:
-                context += f"Player chose: {entry['choice']}\n"
-        return context
+            context += f"{entry['segment']}\n\n"
+        return context.strip()
 
 
 # ============================================
@@ -77,7 +76,10 @@ def call_ai(messages):
         payload = {
             "model": MODEL_NAME,
             "messages": messages,
-            "stream": False
+            "stream": False,
+            "options": {
+                "num_predict": 500  # Allow up to 500 tokens for the response
+            }
         }
 
         response = requests.post(OLLAMA_URL, json=payload)
@@ -102,30 +104,27 @@ def call_ai(messages):
 # ============================================
 def build_system_prompt(game_state):
     """Build the system prompt that defines the AI's role"""
-    prompt = f"""You are a creative adventure game narrator. Your role is to:
+    prompt = f"""You are a creative adventure game narrator. Tell an engaging, exciting story with vivid descriptions.
 
-1. Tell an engaging, exciting story with vivid descriptions
-2. Present EXACTLY TWO choices at the end of each story segment
-3. Build the story toward an epic conclusion
-4. Keep each story segment focused and concise (2-4 paragraphs)
+IMPORTANT: You MUST respond with valid JSON in this EXACT format:
+{{
+  "story": "Your story text here with vivid descriptions and multiple sentences.",
+  "choices": ["simple action description", "another simple action description"]
+}}
 
-IMPORTANT RULES:
-- Always number the choices as "1." and "2."
-- Make choices meaningful and different from each other
-- Increase the stakes and drama as the story progresses
-- The story MUST conclude with an epic ending by turn {game_state.max_iterations}
-- Do NOT ask questions - just present the story and choices
-- Keep the tone exciting and immersive
-- NEVER write "Player chose" or similar text in your output
-- DO NOT mention what choice the player made - just continue the story
-- Only narrate what happens, not what was chosen
+CRITICAL RULES:
+- The "story" field should be substantial - at least 3-5 sentences with vivid details
+- The "choices" array must contain ONLY simple strings, NOT objects
+- Each choice should be a SHORT action phrase (under 10 words) like "enter the cave" or "follow the sound"
+- Do NOT use nested objects or dictionaries in the choices array
+- For final conclusions, set "choices" to an empty array []
+- Respond ONLY with valid JSON, no other text
 
-Format your response EXACTLY like this:
-[Story segment text here with vivid descriptions]
-
-What do you do?
-1. [First choice description]
-2. [Second choice description]"""
+Example correct format:
+{{
+  "story": "You find yourself at a crossroads in the dark forest. The left path winds deeper into shadow, while the right path seems to lead toward a faint glow in the distance. Strange sounds echo from both directions.",
+  "choices": ["take the left path", "take the right path"]
+}}"""
 
     return prompt
 
@@ -137,71 +136,36 @@ def build_story_prompt(game_state, is_start=False):
         # Starting prompt
         prompt = f"""Begin an exciting adventure story. This is turn 1 of {game_state.max_iterations}.
 
-Create a compelling opening that:
-- Sets the scene with vivid details
-- Introduces an interesting situation or challenge
-- Ends with TWO distinct choices for what to do next
+Create a compelling opening that sets the scene with vivid details and introduces an interesting situation or challenge.
 
-Remember: Number the choices as "1." and "2." """
+Respond with JSON containing the story and 2 choices."""
 
     elif game_state.is_final_iteration():
         # Final iteration - must conclude
         context = game_state.get_story_context()
 
-        # Get the last choice made
-        last_choice = None
-        if game_state.story_history:
-            last_entry = game_state.story_history[-1]
-            if last_entry.get('choice'):
-                last_choice = last_entry['choice']
+        prompt = f"""This is the FINAL TURN of the adventure.
 
-        prompt = f"""This is turn {game_state.iteration + 1} of {game_state.max_iterations} - the FINAL TURN.
-
-CONTEXT (for your reference only - DO NOT copy this format):
+THE STORY SO FAR:
 {context}
 
-IMPORTANT - THE PLAYER'S LAST CHOICE:
-The player selected: {last_choice if last_choice else 'N/A'}
+Write the epic conclusion that continues naturally from where the story left off. Resolve the adventure with a dramatic, satisfying ending.
 
-YOUR TASK - Create the EPIC CONCLUSION:
-- Resolve the main conflict dramatically based on the player's choice
-- Provide a satisfying, exciting ending
-- Make it feel like a grand finale
-- DO NOT present choices - just tell the epic conclusion
-- DO NOT write "Player chose" or mention choice numbers
-- Just narrate the thrilling finale
-
-Write the final chapter of this adventure now!"""
+Respond with JSON where "story" contains the finale and "choices" is an empty array []."""
 
     else:
         # Middle iteration
         context = game_state.get_story_context()
         remaining = game_state.iterations_remaining()
 
-        # Get the last choice made
-        last_choice = None
-        if game_state.story_history:
-            last_entry = game_state.story_history[-1]
-            if last_entry.get('choice'):
-                last_choice = last_entry['choice']
+        prompt = f"""Continue the adventure story. {remaining} turns remaining until the finale.
 
-        prompt = f"""This is turn {game_state.iteration + 1} of {game_state.max_iterations}. ({remaining} turns until the finale)
-
-CONTEXT (for your reference only - DO NOT copy this format):
+THE STORY SO FAR:
 {context}
 
-IMPORTANT - THE PLAYER'S LAST CHOICE:
-The player selected: {last_choice if last_choice else 'N/A'}
-You MUST continue the story based on this choice.
+Continue the story naturally from where it left off. Increase tension and stakes.
 
-YOUR TASK - Generate the next story segment:
-- Continue naturally from where the story left off
-- Build on what happened BASED ON THE PLAYER'S CHOICE ABOVE
-- Increase the tension and stakes
-- Present TWO new choices (numbered "1." and "2.")
-- Move the story toward an exciting climax
-- DO NOT write "Player chose" or mention the choice number in your narrative
-- Just tell what happens next in the story"""
+Respond with JSON containing the story and 2 new choices."""
 
     return prompt
 
@@ -214,18 +178,78 @@ def generate_story_segment(game_state, is_start=False):
         {"role": "user", "content": build_story_prompt(game_state, is_start)}
     ]
 
+    # Debug output
+    print("\n" + "="*60)
+    print("🐛 DEBUG: PROMPT SENT TO AI")
+    print("="*60)
+    print("\n[SYSTEM PROMPT]")
+    print(messages[0]["content"])
+    print("\n[USER PROMPT]")
+    print(messages[1]["content"])
+    print("\n" + "="*60)
+    print("🐛 END DEBUG")
+    print("="*60)
+
     print("\n🤔 The narrator is crafting the story...\n")
     response = call_ai(messages)
 
-    # Remove the phrase "Player chose: Choice X" from the response
-    if response:
-        import re
-        # Remove patterns like "Player chose: Choice 1" or "Player chose Choice 1"
-        response = re.sub(r'Player chose:?\s*Choice\s*\d+', '', response, flags=re.IGNORECASE)
-        # Also remove just "Player chose:" in case it appears alone
-        response = re.sub(r'Player chose:?', '', response, flags=re.IGNORECASE)
+    if not response:
+        return None
 
-    return response
+    # Parse JSON response
+    try:
+        # Try to extract JSON if there's extra text around it
+        import re
+        json_match = re.search(r'\{.*\}', response, re.DOTALL)
+
+        if not json_match:
+            # Try to repair incomplete JSON (missing closing brace)
+            if response.strip().startswith('{') and not response.strip().endswith('}'):
+                print("⚠️  Warning: Attempting to repair incomplete JSON...")
+                json_str = response.strip()
+                # Count braces to see if we need to close
+                open_braces = json_str.count('{')
+                close_braces = json_str.count('}')
+                if open_braces > close_braces:
+                    json_str += '}' * (open_braces - close_braces)
+                    try:
+                        parsed = json.loads(json_str)
+                        json_match = True  # Set flag to continue
+                    except:
+                        json_match = None
+
+            if not json_match:
+                print("❌ Error: Could not find JSON in AI response")
+                print("\n🐛 DEBUG: RAW AI RESPONSE:")
+                print("="*60)
+                print(response)
+                print("="*60)
+                return None
+
+        if json_match and json_match is not True:
+            json_str = json_match.group(0)
+            parsed = json.loads(json_str)
+
+        # Validate structure
+        if "story" not in parsed:
+            print("❌ Error: AI response missing 'story' field")
+            print("\n🐛 DEBUG: RAW AI RESPONSE:")
+            print("="*60)
+            print(response)
+            print("="*60)
+            return None
+        if "choices" not in parsed:
+            parsed["choices"] = []
+
+        return parsed
+
+    except json.JSONDecodeError as e:
+        print(f"❌ Error: Failed to parse AI response as JSON: {e}")
+        print("\n🐛 DEBUG: RAW AI RESPONSE:")
+        print("="*60)
+        print(response)
+        print("="*60)
+        return None
 
 
 # ============================================
@@ -258,13 +282,22 @@ def play_adventure(game_state):
     print("="*60)
 
     # Generate opening
-    story_segment = generate_story_segment(game_state, is_start=True)
-    if not story_segment:
+    story_data = generate_story_segment(game_state, is_start=True)
+    if not story_data:
         print("❌ Failed to generate story. Please try again.")
         return False
 
-    print(story_segment)
-    game_state.add_story_segment(story_segment)
+    # Display story
+    print(story_data['story'])
+
+    # Display choices
+    if story_data.get('choices'):
+        print("\nWhat do you do?")
+        for i, choice in enumerate(story_data['choices'], 1):
+            print(f"{i}. {choice}")
+
+    # Store just the story text initially (choice will be added later)
+    game_state.add_story_segment(story_data['story'], choices=story_data.get('choices', []))
     game_state.increment_iteration()
 
     # Main story loop
@@ -277,10 +310,20 @@ def play_adventure(game_state):
             print("="*60)
 
             # Generate conclusion
-            conclusion = generate_story_segment(game_state, is_start=False)
-            if conclusion:
-                print(conclusion)
-                game_state.add_story_segment(conclusion)
+            conclusion_data = generate_story_segment(game_state, is_start=False)
+            if conclusion_data:
+                print(conclusion_data['story'])
+                # Append choice to previous segment for context
+                if game_state.story_history:
+                    last_entry = game_state.story_history[-1]
+                    if last_entry['choices']:
+                        # Get actual choice text from previous choices
+                        last_choice_idx = choice - 1  # choice is 1 or 2
+                        choice_text = last_entry['choices'][last_choice_idx]
+                        # Update segment to include the action taken
+                        last_entry['segment'] = last_entry['segment'] + f"\n\nYou {choice_text}"
+                        last_entry['choice'] = choice_text
+                game_state.add_story_segment(conclusion_data['story'])
 
             break
 
@@ -291,22 +334,35 @@ def play_adventure(game_state):
             print("\n👋 Adventure paused. Until next time!")
             return False
 
-        # Record the choice
-        choice_text = f"Choice {choice}"
-        game_state.story_history[-1]['choice'] = choice_text
+        # Get the actual choice text from the choices array
+        current_entry = game_state.story_history[-1]
+        choice_idx = choice - 1  # choice is 1 or 2, array is 0-indexed
+        choice_text = current_entry['choices'][choice_idx]
+
+        # Update the last segment to include the action taken
+        current_entry['segment'] = current_entry['segment'] + f"\n\nYou {choice_text}"
+        current_entry['choice'] = choice_text
 
         print("\n" + "="*60)
         print(f"📖 Chapter {game_state.iteration + 1} of {game_state.max_iterations}")
         print("="*60)
 
         # Generate next segment
-        story_segment = generate_story_segment(game_state)
-        if not story_segment:
+        story_data = generate_story_segment(game_state)
+        if not story_data:
             print("❌ Failed to continue story.")
             return False
 
-        print(story_segment)
-        game_state.add_story_segment(story_segment)
+        # Display story
+        print(story_data['story'])
+
+        # Display choices
+        if story_data.get('choices'):
+            print("\nWhat do you do?")
+            for i, ch in enumerate(story_data['choices'], 1):
+                print(f"{i}. {ch}")
+
+        game_state.add_story_segment(story_data['story'], choices=story_data.get('choices', []))
         game_state.increment_iteration()
 
     # Adventure complete
